@@ -21,6 +21,14 @@ The build keeps a root container named `streamy-pigen` with its work volumes, se
 
 Write it to an SD card with Raspberry Pi Imager ("Use custom"), or with `xzcat <image> | sudo dd of=/dev/<card> bs=4M conv=fsync`.
 
+## Tests
+
+The tests cover the `.env` parsing, the checks and the pi-gen config of the build script. They need only Python and bash:
+
+```sh
+python3 -m unittest discover -s image
+```
+
 ## Licence
 
 MIT

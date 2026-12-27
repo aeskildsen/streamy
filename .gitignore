@@ -6,3 +6,6 @@ image/.build/
 *.img
 *.img.xz
 *.zip
+
+# Python
+__pycache__/
