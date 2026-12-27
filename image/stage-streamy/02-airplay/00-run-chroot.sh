@@ -2,6 +2,7 @@
 # Build shairport-sync with AirPlay 2, and its timing daemon nqptp, from pinned upstream releases.
 # Debian's shairport-sync package supports only classic AirPlay, and Debian has no nqptp.
 # Build steps and configure options: shairport-sync BUILD.md and the nqptp README.
+# The native D-Bus interface gives the sender and the track to the device API.
 #
 # The compile takes minutes under emulation, so a cache keeps its result between builds.
 # 00-run.sh copies the cache entry into ${work}/cached before this script, and 01-run.sh
@@ -17,7 +18,7 @@ main() {
 	local sps_tag=5.9 sps_commit=43e54632377e80e9486aa09a9cadcc057bf50c3e
 	local nqptp_tag=1.2.9 nqptp_commit=ab8fb67483411640fd7f1e193889482f2421c37c
 	local sps_configure=(--sysconfdir=/etc --with-alsa --with-soxr --with-avahi --with-ssl=openssl
-		--with-systemd-startup --with-airplay-2)
+		--with-systemd-startup --with-airplay-2 --with-dbus-interface)
 	local nqptp_configure=(--with-systemd-startup)
 
 	local work=/var/cache/streamy-airplay
@@ -77,7 +78,7 @@ compile() {
 		build-essential git autoconf automake libtool pkgconf systemd-dev
 		libpopt-dev libconfig-dev libasound2-dev libavahi-client-dev libssl-dev libsoxr-dev
 		libplist-dev libsodium-dev uuid-dev libgcrypt-dev xxd libplist-utils
-		libavutil-dev libavcodec-dev libavformat-dev
+		libavutil-dev libavcodec-dev libavformat-dev libglib2.0-dev
 	)
 
 	local before src dest
