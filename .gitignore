@@ -1,0 +1,8 @@
+# Local settings with secrets
+.env
+
+# Build work and output. An image holds the Wi-Fi password.
+image/.build/
+*.img
+*.img.xz
+*.zip
