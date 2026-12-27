@@ -132,6 +132,15 @@ def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=True, **kwargs)
 
 
+def copy_stage(dest: Path) -> None:
+    """Copy stage-streamy to dest, with the files that come from other folders of the repository."""
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(IMAGE_DIR / "stage-streamy", dest)
+    # The device API is outside the image folder. Copy it into the sub-stage that installs it.
+    shutil.copytree(REPO_DIR / "api" / "streamy_api", dest / "04-api" / "files" / "streamy_api",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+
+
 def prepare_pi_gen(quick: bool) -> None:
     if not (PI_GEN_DIR / ".git").is_dir():
         run(["git", "clone", "--quiet", "--branch", PI_GEN_BRANCH, PI_GEN_REPO, str(PI_GEN_DIR)])
@@ -144,9 +153,7 @@ def prepare_pi_gen(quick: bool) -> None:
     run(["git", "-C", str(PI_GEN_DIR), "checkout", "--quiet", "--force", "--detach", PI_GEN_COMMIT])
 
     # The Dockerfile copies the pi-gen tree into the container, so the stage must be inside it.
-    stage = PI_GEN_DIR / "stage-streamy"
-    shutil.rmtree(stage, ignore_errors=True)
-    shutil.copytree(IMAGE_DIR / "stage-streamy", stage)
+    copy_stage(PI_GEN_DIR / "stage-streamy")
     # Export only the streamy image, not the plain Lite image of stage2.
     (PI_GEN_DIR / "stage2" / "SKIP_IMAGES").touch()
     # A SKIP file makes pi-gen keep the root file system of that stage from the last build.

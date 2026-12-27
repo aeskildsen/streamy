@@ -1,0 +1,13 @@
+// Let the device API reboot and power off the Pi through systemd-logind, with no password.
+// The "multiple-sessions" actions apply when another user is logged in, for example over SSH.
+polkit.addRule(function(action, subject) {
+    var allowed = [
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions"
+    ];
+    if (subject.user == "streamy-api" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});

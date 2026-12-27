@@ -29,12 +29,42 @@ The build keeps a root container named `streamy-pigen` with its work volumes, se
 
 Write it to an SD card with Raspberry Pi Imager ("Use custom"), or with `xzcat <image> | sudo dd of=/dev/<card> bs=4M conv=fsync`.
 
+## Try a change on a running Pi
+
+`image/push.py` copies one sub-stage of `stage-streamy` to a running streamy and runs its scripts there with sudo, in the pi-gen order. This is faster than a new image. The next flash replaces what it installs, so build an image to make a change last.
+
+```sh
+image/push.py <user>@<host> 04-api --restart streamy-api
+```
+
+Sub-stages that use pi-gen functions or `WORK_DIR`, such as `02-airplay`, can only be built into an image.
+
+## Device API
+
+A small HTTP service on port 8080, with no authentication. Use it only on a trusted network.
+
+| Request | Result |
+|---|---|
+| `GET /api/state` | Uptime, load, CPU temperature, power and throttling, Wi-Fi link, service states, disk space, versions |
+| `GET /api/hardware` | Board model, sound cards, DAC mixer |
+| `GET /api/airplay` | Playing or not, sender name and IP, track, AirPlay volume |
+| `POST /api/reboot` | `202 Accepted`, then a reboot |
+| `POST /api/shutdown` | `202 Accepted`, then a power-off |
+
+If one source of `/api/state` or `/api/hardware` fails, that part shows `{"error": ...}` and the other parts still show.
+
 ## Tests
 
 The tests cover the `.env` parsing, the checks and the pi-gen config of the build script. They need only Python and bash:
 
 ```sh
 python3 -m unittest discover -s image
+```
+
+The tests of the device API cover its parsers and its HTTP layer, with fake data sources and commands. They need only Python:
+
+```sh
+cd api && python3 -m unittest discover -s tests -t .
 ```
 
 ## Licence

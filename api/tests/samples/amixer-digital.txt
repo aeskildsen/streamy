@@ -1,0 +1,7 @@
+Simple mixer control 'Digital',0
+  Capabilities: pvolume pswitch
+  Playback channels: Front Left - Front Right
+  Limits: Playback 0 - 207
+  Mono:
+  Front Left: Playback 207 [100%] [0.00dB] [on]
+  Front Right: Playback 207 [100%] [0.00dB] [on]
