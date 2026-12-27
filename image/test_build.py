@@ -76,6 +76,12 @@ class ValidateTest(unittest.TestCase):
         build.validate(env_with(WIFI_PASSWORD="x" * 8))
         build.validate(env_with(WIFI_PASSWORD="x" * 63))
 
+    def test_rejects_secrets_left_at_the_example_value(self):
+        example = build.parse_env((build.REPO_DIR / ".env.example").read_text())
+        for key in ("STREAMY_PASSWORD", "STREAMY_SSH_PUBKEY", "WIFI_SSID", "WIFI_PASSWORD"):
+            with self.subTest(key), self.assertRaises(build.BuildError):
+                build.validate(env_with(**{key: example[key]}))
+
     def test_rejects_bad_values(self):
         missing = dict(VALID_ENV)
         del missing["WIFI_SSID"]

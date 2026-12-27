@@ -40,6 +40,8 @@ REQUIRED = (
     "WIFI_COUNTRY", "WIFI_SSID", "WIFI_PASSWORD",
     "LOCALE", "KEYMAP", "KEYBOARD_LAYOUT", "TIMEZONE",
 )
+# Settings that must not keep the value from .env.example.
+SECRETS = ("STREAMY_PASSWORD", "STREAMY_SSH_PUBKEY", "WIFI_SSID", "WIFI_PASSWORD")
 
 
 class BuildError(Exception):
@@ -75,8 +77,11 @@ def validate(env: dict[str, str]) -> None:
     missing = [key for key in REQUIRED if not env.get(key)]
     if missing:
         raise BuildError(f"not set in .env: {', '.join(missing)}")
-    if env["STREAMY_PASSWORD"] == "change-me":
-        raise BuildError("STREAMY_PASSWORD still has the example value")
+    # An image with an example secret boots, but cannot join the network or accept the SSH key.
+    example = parse_env((REPO_DIR / ".env.example").read_text())
+    unchanged = [key for key in SECRETS if env[key] == example.get(key)]
+    if unchanged:
+        raise BuildError(f"still the example value in .env: {', '.join(unchanged)}")
     if not re.fullmatch(r"[a-z][-a-z0-9_]*", env["STREAMY_USER"]):
         raise BuildError("STREAMY_USER must be a valid Linux user name")
     if not re.fullmatch(r"[a-zA-Z0-9]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?", env["STREAMY_HOSTNAME"]):
