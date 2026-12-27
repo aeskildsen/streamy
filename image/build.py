@@ -15,12 +15,14 @@ Needs Python 3.11 or later and only the standard library.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 # pi-gen has no releases. Pin one commit of its arm64 branch so that builds repeat.
@@ -164,6 +166,31 @@ def write_config(env: dict[str, str]) -> None:
         f.write(pi_gen_config(env))
 
 
+@contextlib.contextmanager
+def sudo_session(refresh_seconds: int = 60):
+    """Ask for the sudo password once, and keep the sudo session valid until the block ends.
+
+    build-docker.sh runs sudo again when it copies the image out of the container,
+    after a long build without input. Without a refresh, the session can expire and
+    the copy fails.
+    """
+    run(["sudo", "-v"])
+    stop = threading.Event()
+
+    def refresh() -> None:
+        while not stop.wait(refresh_seconds):
+            subprocess.run(["sudo", "-n", "-v"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    thread = threading.Thread(target=refresh, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+
+
 def container_exists(docker: str, name: str) -> bool:
     result = run(["sudo", docker, "ps", "-a", "--filter", f"name=^{name}$", "-q"],
                  capture_output=True, text=True)
@@ -229,7 +256,8 @@ def main(argv: list[str] | None = None) -> int:
             raise BuildError(f"{args.env} not found. Copy .env.example to .env and set the values.")
         env = parse_env(args.env.read_text())
         validate(env)
-        image = build(args.quick, env)
+        with sudo_session():
+            image = build(args.quick, env)
     except BuildError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
