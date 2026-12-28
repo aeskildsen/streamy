@@ -1,0 +1,51 @@
+#!/bin/sh
+# Turn the read-only root on or off for the next boot, or show its state.
+# The read-only root is overlayroot: all writes to / go to RAM. The setting is a word on the
+# kernel command line in cmdline.txt. The boot partition is read-only in fstab, so the script
+# makes it writable only while it changes the file. A change has an effect at the next boot.
+set -eu
+
+CMDLINE=/boot/firmware/cmdline.txt
+# recurse=0: the other mounts in fstab (the boot and data partitions) stay outside the overlay.
+WORD="overlayroot=tmpfs:recurse=0"
+
+usage() {
+	echo "usage: streamy-overlay on|off|status" >&2
+	exit 2
+}
+
+[ $# -eq 1 ] || usage
+case "$1" in
+status)
+	if mountpoint -q /media/root-ro; then now=on; else now=off; fi
+	if grep -q " $WORD\( \|$\)" "$CMDLINE"; then next=on; else next=off; fi
+	echo "now: $now"
+	echo "next boot: $next"
+	exit 0
+	;;
+on | off) ;;
+*) usage ;;
+esac
+
+[ "$(id -u)" = 0 ] || {
+	echo "streamy-overlay: run as root" >&2
+	exit 1
+}
+
+# cmdline.txt must stay one line. Remove all overlayroot words, then add the word for "on".
+line=$(head -n 1 "$CMDLINE" | sed -e 's/ *overlayroot=[^ ]*//g' -e 's/ *$//')
+[ -n "$line" ] || {
+	echo "streamy-overlay: $CMDLINE is empty" >&2
+	exit 1
+}
+[ "$1" = on ] && line="$line $WORD"
+
+if findmnt -no OPTIONS /boot/firmware | grep -qE '(^|,)ro(,|$)'; then
+	mount -o remount,rw /boot/firmware
+	trap 'mount -o remount,ro /boot/firmware' EXIT
+fi
+printf '%s\n' "$line" >"$CMDLINE.new"
+sync
+mv "$CMDLINE.new" "$CMDLINE"
+sync
+echo "read-only root at the next boot: $1"

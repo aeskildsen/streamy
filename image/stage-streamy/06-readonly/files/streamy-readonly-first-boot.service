@@ -1,0 +1,14 @@
+[Unit]
+Description=Turn on the read-only root after the first boot
+# The first boot runs writable: it grows the root file system, makes the SSH host keys and keeps
+# the machine ID. These must be on the card before the read-only root starts.
+ConditionFirstBoot=yes
+After=multi-user.target first-boot-complete.target systemd-growfs-root.service regenerate_ssh_host_keys.service ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/streamy-overlay on
+ExecStart=/usr/bin/systemctl --no-block reboot
+
+[Install]
+WantedBy=multi-user.target
