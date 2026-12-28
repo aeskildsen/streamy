@@ -1,0 +1,22 @@
+#!/bin/sh
+# initramfs hook: copy the tools of the streamy_partition script into the initramfs.
+
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+prereqs)
+	prereqs
+	exit 0
+	;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+copy_exec /sbin/parted /bin
+copy_exec /bin/lsblk /bin
+# The initramfs already has the BusyBox mke2fs, which makes only ext2, and copy_exec does not
+# replace a file. So copy the e2fsprogs mke2fs under its own name. Give the /usr path: with
+# merged /usr, copy_file makes a link to the existing mke2fs for a /sbin path.
+copy_exec /usr/sbin/mke2fs /usr/sbin/streamy-mke2fs
+# copy_file returns 1 when the file is already in the initramfs.
+copy_file config /etc/mke2fs.conf /etc/mke2fs.conf || [ $? -eq 1 ]

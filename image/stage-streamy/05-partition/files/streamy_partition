@@ -1,0 +1,91 @@
+#!/bin/sh
+# initramfs local-premount script: make the streamy partition layout on the first boot.
+# Root (partition 2) grows to ROOT_MIB, and the data partition (3, ext4) fills the rest of the card.
+# The data partition holds the journal and other data that must survive a reboot while root is
+# read-only. This replaces resize_early from raspberrypi-sys-mods, which grows root to the end of
+# the card and so leaves no space for a partition after it.
+#
+# The first boot is the boot with "resize" on the kernel command line, as for resize_early.
+# set_partuuid (local-bottom) removes the word after it sets a new disk ID, so this runs once.
+# A problem never stops the boot: the script writes a message and leaves the layout as it is.
+# A card with less than DATA_MIN_MIB after root gets root to the end of the card and no data partition.
+
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+prereqs)
+	prereqs
+	exit 0
+	;;
+esac
+
+ROOT_MIB=5120
+DATA_MIN_MIB=1024
+DATA_LABEL=streamy-data
+# The last sector that an MBR partition table can address.
+MBR_LAST=4294967295
+
+grep -q ' resize' /proc/cmdline || exit 0
+
+. /scripts/functions
+. /scripts/local
+
+stop() {
+	log_failure_msg "streamy partition layout: $*"
+	exit 0
+}
+
+log_begin_msg "Making the streamy partition layout"
+
+# local_device_setup returns non-zero for some good devices, as resize_early also knows.
+local_device_setup "$ROOT" "root file system" || true
+[ -b "$DEV" ] || stop "no root device for $ROOT"
+part=$(lsblk -no kname "$DEV")
+disk=$(lsblk -no pkname "$DEV")
+[ -n "$part" ] && [ -n "$disk" ] || stop "cannot find the disk of $DEV"
+sys="/sys/block/$disk/$part"
+[ "$(cat "$sys/partition")" = 2 ] || stop "root is not partition 2"
+
+count=0
+for p in /sys/block/"$disk"/*/partition; do
+	[ -f "$p" ] && count=$((count + 1))
+done
+[ "$count" = 2 ] || stop "the card has $count partitions, not 2: no change"
+
+start=$(cat "$sys/start")
+size=$(cat "$sys/size")
+disk_size=$(cat "/sys/block/$disk/size")
+root_end=$((start + ROOT_MIB * 2048 - 1))
+data_start=$((root_end + 1))
+data_end=$((disk_size - 1))
+[ "$data_end" -gt "$MBR_LAST" ] && data_end=$MBR_LAST
+
+if [ $((data_end - data_start + 1)) -lt $((DATA_MIN_MIB * 2048)) ]; then
+	log_warning_msg "the card is too small for the layout: root fills the card, no data partition"
+	parted -s -m "/dev/$disk" unit s resizepart 2 "$data_end" || stop "parted could not grow root"
+	log_end_msg
+	exit 0
+fi
+[ $((start + size - 1)) -le "$root_end" ] || stop "root is already larger than $ROOT_MIB MiB"
+
+parted -s -m "/dev/$disk" unit s resizepart 2 "$root_end" || stop "parted could not grow root"
+parted -s -m "/dev/$disk" unit s mkpart primary ext4 "$data_start" "$data_end" \
+	|| stop "parted could not make the data partition"
+
+# The partition name is the root partition name with 3 for the last 2 (mmcblk0p2, mmcblk0p3).
+data_dev="/dev/${part%2}3"
+i=0
+while [ ! -b "$data_dev" ] && [ "$i" -lt 10 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+[ -b "$data_dev" ] || stop "$data_dev did not appear"
+# The journal folder must exist before the bind mount to /var/log/journal (see fstab).
+# mke2fs -d copies it into the new file system, so no mount is necessary here.
+mkdir -p /run/streamy-data/journal || stop "cannot make the journal folder"
+# streamy-mke2fs is the e2fsprogs mke2fs (see the hook). The BusyBox mke2fs makes only ext2.
+streamy-mke2fs -q -F -t ext4 -L "$DATA_LABEL" -d /run/streamy-data "$data_dev" \
+	|| stop "mke2fs failed on $data_dev"
+
+log_end_msg
+exit 0
