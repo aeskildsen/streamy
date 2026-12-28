@@ -1,0 +1,7 @@
+[Unit]
+Description=Start the update cycle if it is due and no music plays
+After=network-online.target time-sync.target streamy-api.service data.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/streamy-update check

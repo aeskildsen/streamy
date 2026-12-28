@@ -1,0 +1,13 @@
+[Unit]
+Description=Every night, start the update cycle if it is due
+
+[Timer]
+# The cycle needs DNS and internet access for up to about 30 minutes. Keep it away from the
+# maintenance times of the router and the DNS server on the local network.
+OnCalendar=*-*-* 02:30
+RandomizedDelaySec=15min
+# No run at boot for a missed night: the cycle reboots the Pi, which must not happen by day.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

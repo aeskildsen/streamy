@@ -1,0 +1,17 @@
+[Unit]
+Description=Install updates while the read-only root is off
+# streamy-update start leaves the marker and turns the read-only root off before the reboot.
+ConditionPathExists=/boot/firmware/streamy-update
+ConditionPathIsMountPoint=!/media/root-ro
+Wants=network-online.target
+# The data partition has nofail in fstab, so local-fs.target does not wait for it.
+After=network-online.target data.mount
+
+[Service]
+Type=oneshot
+Environment=DEBIAN_FRONTEND=noninteractive
+ExecStart=/usr/local/sbin/streamy-update apply
+TimeoutStartSec=2h
+
+[Install]
+WantedBy=multi-user.target
