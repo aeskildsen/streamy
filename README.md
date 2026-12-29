@@ -106,6 +106,10 @@ A small HTTP service on port 8080, with no authentication. Use it only on a trus
 
 If one source of `/api/state` or `/api/hardware` fails, that part shows `{"error": ...}` and the other parts still show.
 
+## Home Assistant
+
+[docs/home-assistant.md](docs/home-assistant.md) has a Home Assistant package for the device API: state as entities, reboot and shutdown as actions, and example cards.
+
 ## Tests
 
 The tests cover the `.env` parsing, the checks and the pi-gen config of the build script, the script of `push.py`, and the decisions of `streamy-update`. They need only Python and bash:
