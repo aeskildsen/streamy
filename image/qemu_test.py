@@ -27,6 +27,7 @@ import gzip
 import json
 import lzma
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -136,12 +137,15 @@ class Card:
     def has_boot_file(self, name: str) -> bool:
         return subprocess.run(["mtype", "-i", self.boot, f"::{name}"], capture_output=True).returncode == 0
 
-    def add_test_files(self, user: str) -> None:
-        """Write the fixed address and the sudo rule into the root file system."""
+    def add_test_files(self, user: str, firewall: bool) -> None:
+        """Write the fixed address, the sudo rule and a firewall source into the root file system."""
         files = {
             "/etc/sudoers.d/99-qemu-test": (f"{user} ALL=(ALL) NOPASSWD: ALL\n", "0100440"),
             "/etc/NetworkManager/system-connections/qemu-usb0.nmconnection": (NM_CONNECTION, "0100600"),
         }
+        if firewall:
+            # SSH from the host comes from QEMU's gateway address.
+            files["/etc/nftables.d/qemu-test.nft"] = ("add element inet streamy admin4 { 10.0.2.2 }\n", "0100644")
         commands = []
         for i, (dest, (text, mode)) in enumerate(files.items()):
             src = self.work / f"testfile{i}"
@@ -194,13 +198,15 @@ class Test:
     def __init__(self, args: argparse.Namespace, env: dict[str, str]):
         self.args = args
         self.user = env["STREAMY_USER"]
+        self.shell = env.get("STREAMY_SHELL", "") or "bash"
+        self.firewall = bool(env.get("STREAMY_ADMIN_NETS", "").strip())
         self.known_hosts = WORK_DIR / "known_hosts"
         self.problems: list[str] = []
 
     def ssh(self, command: str) -> str:
         cmd = ["ssh", "-p", str(self.args.port), "-o", f"UserKnownHostsFile={self.known_hosts}",
                "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes",
-               "-o", "ConnectTimeout=10", f"{self.user}@127.0.0.1", command]
+               "-o", "ConnectTimeout=10", f"{self.user}@127.0.0.1", "bash -c " + shlex.quote(command)]
         result = subprocess.run(cmd, capture_output=True, text=True)
         return result.stdout + result.stderr
 
@@ -229,6 +235,13 @@ class Test:
         self.expect(services == ["active"] * 3, f"{label}: shairport-sync, nqptp and streamy-api active")
         failed = failed_units(self.ssh("systemctl --failed --no-legend --plain"))
         self.expect(not failed, f"{label}: no failed units {sorted(failed) or ''}")
+        login = self.ssh(f"getent passwd {self.user}").strip().rsplit(":", 1)[-1]
+        self.expect(login.endswith("/" + self.shell), f"{label}: login shell {self.shell} ({login})")
+        if self.firewall:
+            rules = self.ssh("sudo -n nft list chain inet streamy input")
+            self.expect("tcp dport { 22, 8080 } drop" in rules, f"{label}: firewall for SSH and the API loaded")
+            api = self.ssh("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/airplay")
+            self.expect(api == "200", f"{label}: the API answers on loopback ({api})")
 
     def boot(self, card: Card, name: str, root: str) -> Machine:
         print(f"== {name}")
@@ -239,7 +252,7 @@ class Test:
             shutil.rmtree(WORK_DIR)
         WORK_DIR.mkdir(parents=True)
         card = Card(image, self.args.card_gib, WORK_DIR)
-        card.add_test_files(self.user)
+        card.add_test_files(self.user, self.firewall)
         root = root_id(card.cmdline())
         try:
             vm = self.boot(card, "1-first-boot", root)

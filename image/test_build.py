@@ -39,6 +39,21 @@ def env_with(**changes):
     return env
 
 
+class AdminNetsTest(unittest.TestCase):
+    def test_splits_ipv4_and_ipv6(self):
+        self.assertEqual(build.admin_nets("10.20.0.0/16, 10.1.2.3 fd00::/8"),
+                         (["10.20.0.0/16", "10.1.2.3/32"], ["fd00::/8"]))
+
+    def test_host_bits_are_cleared(self):
+        self.assertEqual(build.admin_nets("10.20.30.5/16"), (["10.20.0.0/16"], []))
+
+    def test_empty_means_no_firewall(self):
+        self.assertEqual(build.admin_nets(""), ([], []))
+
+    def test_optional_settings_may_be_missing(self):
+        build.validate(dict(VALID_ENV))
+
+
 class ParseEnvTest(unittest.TestCase):
     def test_reads_plain_and_quoted_values(self):
         env = build.parse_env("A=plain\nB='single quoted'\nC=\"double quoted\"\nD=\n")
@@ -65,7 +80,7 @@ class ParseEnvTest(unittest.TestCase):
 
     def test_reads_the_example_file(self):
         env = build.parse_env((build.REPO_DIR / ".env.example").read_text())
-        self.assertEqual(set(env), set(build.REQUIRED))
+        self.assertEqual(set(env), set(build.REQUIRED) | set(build.OPTIONAL))
 
 
 class ValidateTest(unittest.TestCase):
@@ -94,6 +109,9 @@ class ValidateTest(unittest.TestCase):
             "wifi password too short": env_with(WIFI_PASSWORD="x" * 7),
             "wifi password too long": env_with(WIFI_PASSWORD="x" * 64),
             "not an ssh key": env_with(STREAMY_SSH_PUBKEY="AAAAC3Nza me@example"),
+            "unknown shell": env_with(STREAMY_SHELL="zsh"),
+            "admin network with a typo": env_with(STREAMY_ADMIN_NETS="10.20.0.0/33"),
+            "admin network that is a name": env_with(STREAMY_ADMIN_NETS="myserver"),
         }
         for name, env in cases.items():
             with self.subTest(name), self.assertRaises(build.BuildError):
@@ -125,6 +143,16 @@ class PiGenConfigTest(unittest.TestCase):
         env = env_with(**HOSTILE_VALUES)
         script = """bash -c 'printf "%s\\0" "$WIFI_SSID" "$WIFI_PASSWORD"'"""
         self.assertEqual(self.source_config(env, script), [env["WIFI_SSID"], env["WIFI_PASSWORD"]])
+
+    def test_exports_shell_and_admin_networks_to_stage_scripts(self):
+        env = env_with(STREAMY_SHELL="fish", STREAMY_ADMIN_NETS="10.20.0.0/16 10.0.0.1 fd00::/8")
+        script = """bash -c 'printf "%s\\0" "$STREAMY_SHELL" "$STREAMY_ADMIN_NETS4" "$STREAMY_ADMIN_NETS6"'"""
+        self.assertEqual(self.source_config(env, script),
+                         ["fish", "10.20.0.0/16, 10.0.0.1/32", "fd00::/8"])
+
+    def test_no_shell_or_admin_networks_exports_empty_values(self):
+        script = """bash -c 'printf "%s\\0" "$STREAMY_SHELL" "$STREAMY_ADMIN_NETS4" "$STREAMY_ADMIN_NETS6"'"""
+        self.assertEqual(self.source_config(dict(VALID_ENV), script), ["", "", ""])
 
     def test_sets_fixed_build_settings(self):
         fixed = {

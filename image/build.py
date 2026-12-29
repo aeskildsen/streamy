@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ipaddress
 import os
 import re
 import shlex
@@ -42,6 +43,12 @@ REQUIRED = (
     "WIFI_COUNTRY", "WIFI_SSID", "WIFI_PASSWORD",
     "LOCALE", "KEYMAP", "KEYBOARD_LAYOUT", "TIMEZONE",
 )
+# Optional settings. STREAMY_SHELL: the login shell of the user, "bash" (the default) or "fish".
+# STREAMY_ADMIN_NETS: networks or addresses, separated by spaces or commas. When set, SSH and the
+# device API answer only these sources. Empty: no firewall.
+SHELLS = ("", "bash", "fish")
+OPTIONAL = ("STREAMY_SHELL", "STREAMY_ADMIN_NETS")
+
 # Settings that must not keep the value from .env.example.
 SECRETS = ("STREAMY_PASSWORD", "STREAMY_SSH_PUBKEY", "WIFI_SSID", "WIFI_PASSWORD")
 
@@ -75,6 +82,21 @@ def parse_env(text: str) -> dict[str, str]:
     return env
 
 
+def admin_nets(text: str) -> tuple[list[str], list[str]]:
+    """Return the IPv4 and IPv6 networks in STREAMY_ADMIN_NETS, with the host bits cleared."""
+    v4: list[str] = []
+    v6: list[str] = []
+    for item in re.split(r"[\s,]+", text.strip()):
+        if not item:
+            continue
+        try:
+            net = ipaddress.ip_network(item, strict=False)
+        except ValueError:
+            raise BuildError(f"STREAMY_ADMIN_NETS: not an address or network: {item}") from None
+        (v4 if net.version == 4 else v6).append(str(net))
+    return v4, v6
+
+
 def validate(env: dict[str, str]) -> None:
     missing = [key for key in REQUIRED if not env.get(key)]
     if missing:
@@ -92,6 +114,9 @@ def validate(env: dict[str, str]) -> None:
         raise BuildError("WIFI_PASSWORD must have 8 to 63 characters")
     if not re.match(r"(ssh-|ecdsa-|sk-)", env["STREAMY_SSH_PUBKEY"]):
         raise BuildError("STREAMY_SSH_PUBKEY does not look like an SSH public key")
+    if env.get("STREAMY_SHELL", "") not in SHELLS:
+        raise BuildError("STREAMY_SHELL must be bash or fish")
+    admin_nets(env.get("STREAMY_ADMIN_NETS", ""))
 
 
 def pi_gen_config(env: dict[str, str]) -> str:
@@ -118,10 +143,14 @@ def pi_gen_config(env: dict[str, str]) -> str:
         "KEYBOARD_LAYOUT": env["KEYBOARD_LAYOUT"],
         "TIMEZONE_DEFAULT": env["TIMEZONE"],
     }
+    v4, v6 = admin_nets(env.get("STREAMY_ADMIN_NETS", ""))
     # pi-gen exports only its own variables. The stage scripts read these.
     stage_settings = {
         "WIFI_SSID": env["WIFI_SSID"],
         "WIFI_PASSWORD": env["WIFI_PASSWORD"],
+        "STREAMY_SHELL": env.get("STREAMY_SHELL", ""),
+        "STREAMY_ADMIN_NETS4": ", ".join(v4),
+        "STREAMY_ADMIN_NETS6": ", ".join(v6),
     }
     lines = [f"{key}={shlex.quote(value)}" for key, value in settings.items()]
     lines += [f"export {key}={shlex.quote(value)}" for key, value in stage_settings.items()]
