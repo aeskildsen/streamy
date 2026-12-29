@@ -68,6 +68,7 @@ method=ignore
 FAILS_IN_QEMU = {"rpi-eeprom-update.service"}
 
 RESTART = "reboot: Restarting system"
+ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")  # systemd colours its status lines
 POWER_OFF = "Attempted to kill init"  # how a power-off ends in this machine
 
 
@@ -176,7 +177,7 @@ class Machine:
     def wait_for(self, text: str, timeout: int) -> None:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
-            if text in self.log.read_text(errors="replace"):
+            if text in ANSI.sub("", self.log.read_text(errors="replace")):
                 return
             if self.proc.poll() is not None:
                 raise TestError(f"{self.name}: QEMU stopped: {self.proc.stderr.read().decode()}")
@@ -273,7 +274,10 @@ class Test:
             self.expect("No such file" in self.ssh("ls /streamy-write-test 2>&1"), "a write to / did not last")
             state = self.ssh("sudo -n streamy-update status")
             self.expect('"result": "ok"' in state, "update result ok")
-            boots = self.ssh("journalctl --list-boots --no-pager --no-legend | wc -l").strip()
+            if '"result": "ok"' not in state:
+                print(state)
+                print(self.ssh("journalctl -b -1 -u streamy-update-apply --no-pager | tail -20"))
+            boots = self.ssh("journalctl --list-boots --no-pager | grep -cE '^ *-?[0-9]+ '").strip()
             self.expect(boots == "4", f"journal keeps all four boots ({boots})")
             self.ssh("sudo -n systemctl poweroff")
             vm.wait_for(POWER_OFF, 120)
