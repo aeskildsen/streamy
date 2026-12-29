@@ -98,7 +98,7 @@ A small HTTP service on port 8080, with no authentication. Use it only on a trus
 
 | Request | Result |
 |---|---|
-| `GET /api/state` | Uptime, load, CPU temperature, power and throttling, Wi-Fi link, service states, disk space, versions |
+| `GET /api/state` | Uptime, load, CPU temperature, power and throttling, Wi-Fi link, service states, disk space (root, data, RAM overlay), read-only root now and at the next boot, last update, versions |
 | `GET /api/hardware` | Board model, sound cards, DAC mixer |
 | `GET /api/airplay` | Playing or not, sender name and IP, track, AirPlay volume |
 | `POST /api/reboot` | `202 Accepted`, then a reboot |

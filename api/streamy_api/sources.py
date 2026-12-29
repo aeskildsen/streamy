@@ -3,6 +3,8 @@
 Tests give a fake System. __main__ gives LocalSystem.
 """
 
+import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -17,11 +19,21 @@ IW = "/usr/sbin/iw"
 DAC_CARD, DAC_CONTROL = "sndrpihifiberry", "Digital"
 SERVICES = ("shairport-sync", "nqptp")
 
+# The read-only root and the update cycle (image sub-stages 06-readonly and 07-update).
+# With the read-only root on, / is a RAM overlay, and the root partition is under it.
+OVERLAY_LOWER = "/media/root-ro"
+DATA = "/data"
+CMDLINE = "/boot/firmware/cmdline.txt"
+OVERLAY_WORD = "overlayroot=tmpfs:recurse=0"
+UPDATE_STATE = "/data/streamy/update.json"
+UPDATE_MARKER = "/boot/firmware/streamy-update"
+
 
 class System(Protocol):
     def run(self, command: list[str]) -> str: ...
     def read(self, path: str) -> str: ...
     def disk_usage(self, path: str) -> tuple[int, int]: ...
+    def is_mount(self, path: str) -> bool: ...
 
 
 class LocalSystem:
@@ -42,6 +54,9 @@ class LocalSystem:
         usage = shutil.disk_usage(path)
         return usage.total, usage.free
 
+    def is_mount(self, path: str) -> bool:
+        return os.path.ismount(path)
+
 
 def endpoints(system: System) -> dict[str, Callable[[], object]]:
     def os_name() -> str:
@@ -51,9 +66,42 @@ def endpoints(system: System) -> dict[str, Callable[[], object]]:
                 return shlex.split(value)[0]
         raise ValueError("no PRETTY_NAME in /etc/os-release")
 
-    def disk() -> dict:
-        total, free = system.disk_usage("/")
+    def usage(path: str) -> dict:
+        total, free = system.disk_usage(path)
         return {"total_bytes": total, "free_bytes": free}
+
+    def overlay_on() -> bool:
+        return system.is_mount(OVERLAY_LOWER)
+
+    def disk() -> dict:
+        """The root and data partitions and the RAM overlay. None for a part that is not there."""
+        on = overlay_on()
+        return collect({
+            "root": lambda: usage(OVERLAY_LOWER if on else "/"),
+            "data": lambda: usage(DATA) if system.is_mount(DATA) else None,
+            # When the overlay is full, writes to / fail until the next boot.
+            "overlay": lambda: usage("/") if on else None,
+        })
+
+    def read_only() -> dict:
+        return {"now": overlay_on(), "next_boot": OVERLAY_WORD in system.read(CMDLINE).split()}
+
+    def update() -> dict:
+        try:
+            state = json.loads(system.read(UPDATE_STATE))
+        except FileNotFoundError:
+            state = {}
+        try:
+            system.read(UPDATE_MARKER)
+            in_progress = True
+        except FileNotFoundError:
+            in_progress = False
+        return {
+            "last_attempt": state.get("last_attempt"),
+            "last_success": state.get("last_success"),
+            "result": state.get("result"),
+            "in_progress": in_progress,
+        }
 
     def state() -> dict:
         return collect({
@@ -68,6 +116,8 @@ def endpoints(system: System) -> dict[str, Callable[[], object]]:
                     ["systemctl", "show", "--property=ActiveState", "--value", name]).strip()
                 for name in SERVICES}),
             "disk": disk,
+            "read_only": read_only,
+            "update": update,
             "versions": lambda: collect({
                 "os": os_name,
                 "kernel": lambda: system.read("/proc/sys/kernel/osrelease").strip(),
