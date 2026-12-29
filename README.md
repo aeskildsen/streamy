@@ -18,6 +18,8 @@ cp .env.example .env   # then set the values: host name, user, SSH key, Wi-Fi
 ./image/build.py
 ```
 
+Two settings in `.env` are optional: `STREAMY_SHELL=fish` makes fish the login shell, and `STREAMY_ADMIN_NETS` (for example `192.168.1.0/24`) makes SSH and the device API answer only these networks. AirPlay stays open to all.
+
 The script asks for the sudo password, because pi-gen runs a privileged container. It prints the path of the image, in `image/.build/out/`. The image holds the Wi-Fi password: keep it private.
 
 Write the image to an SD card of 8 GB or larger with Raspberry Pi Imager ("Use custom"), or with `xzcat <image> | sudo dd of=/dev/<card> bs=4M conv=fsync`.
@@ -55,7 +57,7 @@ shairport-sync and nqptp are built from pinned sources, not installed from apt. 
 
 ## Device API
 
-A small HTTP service on port 8080, with no authentication. Use it only on a trusted network.
+A small HTTP service on port 8080, with no authentication. Use it only on a trusted network, and limit it with `STREAMY_ADMIN_NETS`.
 
 | Request | Result |
 |---|---|

@@ -49,6 +49,12 @@ To change a file on the card without a reboot, `sudo overlayroot-chroot` opens a
 
 Swap is compressed RAM (zram) only, because a swap file on `/` would also be in RAM. `systemd-remount-fs` is skipped while the overlay is on, because it cannot remount an overlay.
 
+## Trim, shell and firewall
+
+`03-trim` purges what streamy does not use (build tools, kernel headers, firmware for other Wi-Fi chips, the EEPROM tools, Raspberry Pi Connect, Bluetooth, udisks2, cloud-init), masks timers with no work, and turns off camera and display detection and Bluetooth in `config.txt`. It marks the packages that streamy needs as installed by hand, so that autoremove keeps them, and stops the build if one of them is gone or if shairport-sync or nqptp lost a library.
+
+`08-access` sets the login shell from `STREAMY_SHELL`, and writes `/etc/nftables.conf` from `STREAMY_ADMIN_NETS`: SSH and the API accept only those sources and loopback, and all other traffic is allowed, because AirPlay 2 uses ports that the kernel picks for each session. A file in `/etc/nftables.d` can add a source, for example `add element inet streamy admin4 { 192.168.1.10 }`. With a wrong network in `.env`, SSH is closed: connect a keyboard and a display, or flash again.
+
 ## Update cycle
 
 `streamy-update check` runs every night at 02:30, with up to 15 minutes of random delay. It starts the cycle only if the last successful update was 30 days ago or more, the clock is synchronised, no music plays (`GET /api/airplay`), and the read-only root is on. A Pi with the read-only root turned off by hand is left alone.
